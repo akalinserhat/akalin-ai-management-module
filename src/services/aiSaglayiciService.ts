@@ -3,12 +3,18 @@
  */
 
 import { getHttpClient } from './httpClient';
-import { AiSaglayici, ThinkPortSettings } from '../types';
+import { AiSaglayici, ThinkPortModelItem, ThinkPortSettings } from '../types';
 
 export const aiSaglayiciService = {
   async getThinkPortSettings(): Promise<ThinkPortSettings> {
     const client = getHttpClient();
     const res = await client.get<ThinkPortSettings>('/api/AiSaglayicilar/think-port');
+    return res.data;
+  },
+
+  async getThinkPortModels(): Promise<ThinkPortModelItem[]> {
+    const client = getHttpClient();
+    const res = await client.get<ThinkPortModelItem[]>('/api/AiSaglayicilar/think-port/models');
     return res.data;
   },
 

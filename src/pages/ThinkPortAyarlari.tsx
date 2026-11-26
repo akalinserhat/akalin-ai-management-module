@@ -29,19 +29,21 @@ import {
   RotateCcw,
   Activity,
   Sliders,
-  Fingerprint
+  Fingerprint,
+  Bot,
+  Star
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
 import {
   BaseCardPage,
   BasitInput,
+  AramaInput,
   IdOlusturucuInput,
   TamsayiInput,
   BaseSwitch,
   BaseButton,
   PolicySettingCard,
-  YZModelSecici,
   FieldError,
   useAlertDialog,
   normalizeIdValue,
@@ -49,6 +51,7 @@ import {
   type ActionMenuItem
 } from '@akalin/ui';
 import { aiSaglayiciService } from '../services/aiSaglayiciService';
+import type { ThinkPortModelItem } from '../types';
 import {
   validateThinkPortForm,
   validateThinkPortField,
@@ -79,6 +82,9 @@ export const ThinkPortAyarlari: React.FC<ThinkPortAyarlariProps> = ({
   const [apiKeyTanimliMi, setApiKeyTanimliMi] = useState<boolean>(false);
   const [ajanSayisi, setAjanSayisi] = useState<number>(0);
   const [gatewayBaglantiDurumu, setGatewayBaglantiDurumu] = useState<boolean>(false);
+  const [tumModeller, setTumModeller] = useState<ThinkPortModelItem[]>([]);
+  const [modelSearch, setModelSearch] = useState<string>('');
+  const [refreshingModels, setRefreshingModels] = useState<boolean>(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const [testResult, setTestResult] = useState<{
@@ -141,16 +147,22 @@ export const ThinkPortAyarlari: React.FC<ThinkPortAyarlariProps> = ({
       setAjanSayisi(settings.ajanSayisi || 0);
       setGatewayBaglantiDurumu(Boolean(settings.gatewayBaglantiDurumu));
 
+      const activeList = Array.isArray(settings.desteklenenModeller)
+        ? settings.desteklenenModeller
+        : [];
+      const poolList = Array.isArray(settings.tumModeller) && settings.tumModeller.length > 0
+        ? settings.tumModeller
+        : activeList.map(id => ({ id, name: id, aktifMi: true, ajanSayisi: 0 }));
+      setTumModeller(poolList);
+
       setFormData({
         ad: settings.ad || 'ThinkPort API',
         aiProtokolId: settings.aiProtokolId || 1,
         baseUrl: settings.baseUrl || 'http://localhost:8000/v1',
         apiKey: '',
         appId: settings.appId || '',
-        varsayilanModel: settings.varsayilanModel || 'gpt-4o',
-        desteklenenModeller: Array.isArray(settings.desteklenenModeller)
-          ? settings.desteklenenModeller
-          : [],
+        varsayilanModel: settings.varsayilanModel || activeList[0] || '',
+        desteklenenModeller: activeList,
         timeoutSaniye: settings.timeoutSaniye || 60,
         aktifMi: settings.aktifMi !== false,
         aciklama: settings.aciklama || '',
@@ -225,6 +237,9 @@ export const ThinkPortAyarlari: React.FC<ThinkPortAyarlariProps> = ({
       setProviderId(updated.id);
       setApiKeyTanimliMi(Boolean(updated.apiKeyTanimliMi));
       setGatewayBaglantiDurumu(Boolean(updated.gatewayBaglantiDurumu));
+      if (Array.isArray(updated.tumModeller)) {
+        setTumModeller(updated.tumModeller);
+      }
       setFormData(prev => ({ ...prev, apiKey: '' }));
 
       toast.success(
@@ -301,6 +316,9 @@ export const ThinkPortAyarlari: React.FC<ThinkPortAyarlariProps> = ({
       setProviderId(resetData.id);
       setApiKeyTanimliMi(Boolean(resetData.apiKeyTanimliMi));
       setGatewayBaglantiDurumu(Boolean(resetData.gatewayBaglantiDurumu));
+      if (Array.isArray(resetData.tumModeller)) {
+        setTumModeller(resetData.tumModeller);
+      }
       setFormData({
         ad: resetData.ad || 'ThinkPort API',
         aiProtokolId: resetData.aiProtokolId || formData.aiProtokolId,
@@ -343,6 +361,79 @@ export const ThinkPortAyarlari: React.FC<ThinkPortAyarlariProps> = ({
       t('iptal', 'İptal')
     );
   };
+
+  const handleRefreshModels = async () => {
+    try {
+      setRefreshingModels(true);
+      const freshModels = await aiSaglayiciService.getThinkPortModels();
+      if (Array.isArray(freshModels)) {
+        setTumModeller(freshModels);
+        toast.success(
+          t('think_port_modeller_yenilendi', 'ThinkPort model listesi güncellendi.')
+        );
+      }
+    } catch {
+      toast.error(
+        t('think_port_modeller_yenileme_hatasi', 'ThinkPort model listesi yenilenirken hata oluştu.')
+      );
+    } finally {
+      setRefreshingModels(false);
+    }
+  };
+
+  const handleToggleModelActive = useCallback((modelId: string, active: boolean) => {
+    setFormData(prev => {
+      const current = Array.isArray(prev.desteklenenModeller) ? prev.desteklenenModeller : [];
+      const exists = current.some(m => m.toLowerCase() === modelId.toLowerCase());
+      let nextList = current;
+      if (active && !exists) {
+        nextList = [...current, modelId];
+      } else if (!active && exists) {
+        nextList = current.filter(m => m.toLowerCase() !== modelId.toLowerCase());
+      }
+
+      let nextDefault = prev.varsayilanModel;
+      if (active && !nextDefault) {
+        nextDefault = modelId;
+      } else if (!active && nextDefault.toLowerCase() === modelId.toLowerCase()) {
+        nextDefault = nextList[0] || '';
+      }
+
+      return {
+        ...prev,
+        desteklenenModeller: nextList,
+        varsayilanModel: nextDefault
+      };
+    });
+  }, []);
+
+  const handleSetDefaultModel = useCallback((modelId: string) => {
+    setFormData(prev => {
+      const current = Array.isArray(prev.desteklenenModeller) ? prev.desteklenenModeller : [];
+      const exists = current.some(m => m.toLowerCase() === modelId.toLowerCase());
+      return {
+        ...prev,
+        desteklenenModeller: exists ? current : [...current, modelId],
+        varsayilanModel: modelId
+      };
+    });
+  }, []);
+
+  const activeModelSet = useMemo(() => {
+    return new Set(formData.desteklenenModeller.map(m => m.toLowerCase()));
+  }, [formData.desteklenenModeller]);
+
+  const filteredModels = useMemo(() => {
+    const q = modelSearch.trim().toLocaleLowerCase('tr-TR');
+    if (!q) return tumModeller;
+    return tumModeller.filter(m =>
+      m.id.toLocaleLowerCase('tr-TR').includes(q) ||
+      (m.name && m.name.toLocaleLowerCase('tr-TR').includes(q)) ||
+      (m.provider && m.provider.toLocaleLowerCase('tr-TR').includes(q)) ||
+      (m.vendor && m.vendor.toLocaleLowerCase('tr-TR').includes(q)) ||
+      (m.badge && m.badge.toLocaleLowerCase('tr-TR').includes(q))
+    );
+  }, [tumModeller, modelSearch]);
 
   const extraActions: ActionMenuItem[] = useMemo(
     () => [
@@ -696,38 +787,123 @@ export const ThinkPortAyarlari: React.FC<ThinkPortAyarlariProps> = ({
       badge: formData.desteklenenModeller.length,
       content: (
         <div className="think-port-tab-panel">
-          <div className="think-port-field-group">
-            <label className="think-port-label-title">
-              <Cpu size={14} />
-              <span>
-                {t(
-                  'think_port_desteklenen_modeller_label',
-                  'ThinkPort Desteklenen Modeller & Varsayılan Model'
-                )}
-              </span>
-            </label>
-            <YZModelSecici
-              saglayiciTuru={1}
-              baseUrl={formData.baseUrl}
-              apiKey={formData.apiKey}
-              providerId={providerId || undefined}
-              value={formData.desteklenenModeller}
-              varsayilanModel={formData.varsayilanModel}
-              showLiveFetchButton={true}
-              onChange={(modeller: string[]) => {
-                const list = Array.isArray(modeller) ? modeller : [];
-                setFormData(prev => ({
-                  ...prev,
-                  desteklenenModeller: list,
-                  varsayilanModel:
-                    list.includes(prev.varsayilanModel) ? prev.varsayilanModel : (list[0] || '')
-                }));
-              }}
-              onDefaultModelChange={(defModel: string) => {
-                handleFieldChange('varsayilanModel', defModel);
-              }}
-            />
+          <div className="think-port-info-banner">
+            <Cpu size={18} className="think-port-info-banner-icon" />
+            <div>
+              {t(
+                'think_port_modeller_havuz_bilgi',
+                'think-port-api üzerinde tanımlı modeller aşağıda listelenir. Aktif olarak işaretlediğiniz modeller Webakus genelinde kullanılabilir ve Ajan kartlarında seçilebilir.'
+              )}
+            </div>
           </div>
+
+          <div className="think-port-model-toolbar">
+            <div className="think-port-model-search">
+              <AramaInput
+                value={modelSearch}
+                onChange={e => setModelSearch(e.target.value)}
+                placeholder={t('think_port_model_ara_placeholder', 'Model adı, ID veya sağlayıcı ara...')}
+              />
+            </div>
+
+            <div className="think-port-model-toolbar-right">
+              <span className="think-port-model-summary">
+                {t('aktif', 'Aktif')}: {formData.desteklenenModeller.length} / {tumModeller.length}
+              </span>
+              <BaseButton
+                variant="outline"
+                icon={<RefreshCw size={15} />}
+                onClick={handleRefreshModels}
+                isSaving={refreshingModels}
+                loadingText={t('yenileniyor', 'Yenileniyor...')}
+                text={t('modelleri_yenile', 'Modelleri Yenile')}
+                disabled={refreshingModels || saving}
+              />
+            </div>
+          </div>
+
+          {filteredModels.length === 0 ? (
+            <div className="think-port-model-empty">
+              {t(
+                'think_port_model_bulunamadi',
+                'Gösterilecek model bulunamadı. think-port-api bağlantısını kontrol edip Modelleri Yenile butonuna basın.'
+              )}
+            </div>
+          ) : (
+            <div className="think-port-model-pool-list">
+              {filteredModels.map(model => {
+                const isActive = activeModelSet.has(model.id.toLowerCase());
+                const isDefault =
+                  Boolean(formData.varsayilanModel) &&
+                  formData.varsayilanModel.toLowerCase() === model.id.toLowerCase();
+
+                return (
+                  <div
+                    key={model.id}
+                    className={`think-port-model-row ${isActive ? 'is-active' : 'is-passive'}`}
+                  >
+                    <div className="think-port-model-info">
+                      <div className="think-port-model-title-row">
+                        <span className="think-port-model-id">{model.id}</span>
+                        {model.name && model.name !== model.id && (
+                          <span className="think-port-model-name-sub">({model.name})</span>
+                        )}
+                        {isDefault && isActive && (
+                          <span className="think-port-model-tag is-default">
+                            {t('varsayilan', 'Varsayılan')}
+                          </span>
+                        )}
+                        {model.gatewayAvailable === false && (
+                          <span className="think-port-model-tag is-offline">
+                            {t('gateway_cevrimdisi', 'Gateway Çevrimdışı')}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="think-port-model-meta-row">
+                        {model.vendor && <span className="think-port-model-tag">{model.vendor}</span>}
+                        {model.provider && (
+                          <span className="think-port-model-tag">{model.provider}</span>
+                        )}
+                        {model.badge && <span className="think-port-model-tag">{model.badge}</span>}
+                        {model.type && <span className="think-port-model-tag">{model.type}</span>}
+                      </div>
+                    </div>
+
+                    <div className="think-port-model-actions">
+                      {!isDefault && isActive && (
+                        <BaseButton
+                          variant="ghost"
+                          icon={<Star size={14} />}
+                          onClick={() => handleSetDefaultModel(model.id)}
+                          title={t('varsayilan_yap', 'Varsayılan Model Yap')}
+                          text={t('varsayilan_yap_kisa', 'Varsayılan')}
+                        />
+                      )}
+
+                      <span
+                        className={`think-port-model-agent-count ${model.ajanSayisi > 0 ? 'has-agents' : ''}`}
+                        title={t('think_port_model_ajan_sayisi_ipucu', 'Bu modeli kullanan ajan sayısı')}
+                      >
+                        <Bot size={14} />
+                        <span>{model.ajanSayisi}</span>
+                      </span>
+
+                      <BaseSwitch
+                        id={`thinkport-model-switch-${model.id}`}
+                        checked={isActive}
+                        onChange={(e: any) => {
+                          const checked = typeof e === 'boolean' ? e : Boolean(e?.target?.checked);
+                          handleToggleModelActive(model.id, checked);
+                        }}
+                        label={isActive ? t('aktif', 'Aktif') : t('pasif', 'Pasif')}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )
     },

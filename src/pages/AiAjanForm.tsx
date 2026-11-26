@@ -1349,6 +1349,15 @@ export const AiAjanForm: React.FC<AiAjanFormProps> = ({
   useEffect(() => {
     const prov = selectedProvider;
     if (!prov?.id) return;
+    // ThinkPort merkezi sağlayıcısının aktif modelleri Think Port Ayarları -> Modeller & Havuz'dan yönetilir;
+    // burada otomatik fetch-models ile üzerine yazılmaz.
+    const isThinkPort = Boolean(
+      prov.sistemKaydiMi ||
+      prov.ad?.toLowerCase().includes('thinkport') ||
+      prov.ad?.toLowerCase().includes('think port')
+    );
+    if (isThinkPort) return;
+
     const hasModels = Array.isArray(prov.desteklenenModeller) && prov.desteklenenModeller.length > 0;
     const isLocal = Boolean(prov.baseUrl && (prov.baseUrl.includes('localhost') || prov.baseUrl.includes('127.0.0.1')));
     const canFetch = Boolean(prov.apiKeyTanimliMi || prov.saglayiciTuru === 4 || isLocal);

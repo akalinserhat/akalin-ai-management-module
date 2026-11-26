@@ -103,6 +103,21 @@ export interface ThinkPortGatewaySettings {
   autoRotateProxyOn403: boolean;
 }
 
+export interface ThinkPortModelItem {
+  id: string;
+  name: string;
+  provider?: string;
+  vendor?: string;
+  badge?: string;
+  type?: string;
+  description?: string;
+  isLocal?: boolean;
+  isImage?: boolean;
+  gatewayAvailable?: boolean;
+  aktifMi: boolean;
+  ajanSayisi: number;
+}
+
 export interface ThinkPortSettings {
   id: number;
   ad: string;
@@ -114,6 +129,7 @@ export interface ThinkPortSettings {
   apiKeyTanimliMi: boolean;
   varsayilanModel: string;
   desteklenenModeller: string[];
+  tumModeller?: ThinkPortModelItem[];
   timeoutSaniye: number;
   aktifMi: boolean;
   aciklama?: string;
